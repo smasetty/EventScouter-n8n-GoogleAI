@@ -1,4 +1,4 @@
-# n8n Event Notification System
+# Summary
 
 Automated daily workflow running on Raspberry Pi 5 that uses Google Gemini API with search grounding to find family-friendly events in Hyderabad, India, and sends notifications via WhatsApp.
 
