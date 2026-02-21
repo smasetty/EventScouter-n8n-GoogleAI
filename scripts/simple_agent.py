@@ -112,26 +112,25 @@ class GeminiClient(BaseLLMClient):
         """Query with search grounding using Gemini's Search API."""
 
         try:
-            # Enable Google Search grounding
+            # Enable Google search grounding
             google_search_tool = types.Tool(
-                google_search=types.GoogleSearch()
+                google_search = types.GoogleSearch()
             )
-            
+
             config = types.GenerateContentConfig(
                 temperature=temperature,
                 tools=[google_search_tool],
             )
-            
+
             if system_prompt:
                 config.system_instruction = system_prompt
-
-            response = self.client.models.generate_content(
-                model=self.model,
-                contents=prompt,
-                config=config,
-            )
             
-            # Extract sources from grounding metadata
+            response = self.client.models.generate_content(
+                model = self.model,
+                contents = prompt,
+                config = config,
+            )
+
             sources = []
             if response.candidates:
                 candidate = response.candidates[0]
@@ -144,19 +143,19 @@ class GeminiClient(BaseLLMClient):
                                     "title": getattr(chunk.web, 'title', ''),
                                     "uri": getattr(chunk.web, 'uri', ''),
                                 })
-            
+
             return LLMResponse(
-                content=response.text,
-                model=self.model,
-                sources=sources,
+                content = response.text,
+                model = self.model,
+                sources = sources,
             )
         except Exception as e:
             return LLMResponse(
                 content="",
-                model=self.model,
+                model = self.model,
                 error=f"{type(e).__name__}: {str(e)}"
             )
-
+            
 def get_client(provider: str = "Gemini", **kwargs) -> BaseLLMClient:
     if provider == "gemini":
         return GeminiClient(**kwargs)
@@ -164,17 +163,17 @@ def get_client(provider: str = "Gemini", **kwargs) -> BaseLLMClient:
         raise ValueError(f"Unknonwn Provider: {provider}")
 
 def main():
-    client = get_client("gemini", model="gemini-2.5-flash")
+    client = get_client("gemini", model="gemini-flash-2.5")
 
     # Calculate next 7 days
     today = datetime.now() + timedelta(days=1)  # Start from tomorrow
-    end_date = today + timedelta(days=7)
+    end_date = today + timedelta(days=10)
     
     # Format dates for prompt
     today_str = today.strftime("%B %d, %Y")  # e.g., "February 15, 2026"
     end_date_str = end_date.strftime("%B %d, %Y")  # e.g., "February 22, 2026"
     
-    prompt = f"""Find family and kids (boys aged 10 and 13) friendly events happening between {today_str} and {end_date_str} in Hyderabad, India.
+    prompt = f"""Find family friendly events happening between {today_str} and {end_date_str} in Hyderabad, India.
 
     Today's date is {today_str}.
 
@@ -185,11 +184,9 @@ def main():
     - Keep it concise
     - No markdown headings (no ##)
     - Include direct URLs (not markdown links)
-    - Group events by date
 
     Include: Event name, date, time, location, and source URL."""
-
-    result = client.query_with_search(prompt=prompt, system_prompt="Format for WhatsApp.")
+    result = client.query_with_search(prompt=prompt, system_prompt="Format for WhatsApp.Group events by date and then by popularity.")
     
     # Print raw content (copy this for WhatsApp)
     print("=" * 50)
@@ -199,7 +196,7 @@ def main():
     print("=" * 50)
     
     # Also print JSON for debugging (optional)
-    # print(json.dumps(result.to_dict(), indent=2))
+    print(json.dumps(result.to_dict(), indent=2))
 
 
 if __name__ == "__main__":
