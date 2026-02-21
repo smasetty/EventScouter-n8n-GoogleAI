@@ -47,6 +47,37 @@ class LLMResponse:
             "error": self.error,
         }
 
+class LLMResponseV2:
+    def __init__(
+            self,
+            model: str,
+            content: str,
+            sources: List[Dict] = None,
+            usage: Dict = None,
+            error: str = None,
+    ):
+        self.model = model
+        self.content = content
+        self.sources = sources or []
+        self.usage = usage or {}
+        self.error = error
+        self.timestamp = datetime.now().isoformat()
+    
+    @property
+    def success(self) -> bool:
+        return self.error is None
+    
+    def to_dict(self) -> dict:
+        return {
+            "status": "success" if self.success else "error",
+            "timestamp": self.timestamp,
+            "model": self.model,
+            "content": self.content,
+            "sources": self.sources,
+            "usage": self.usage,
+            "error": self.error
+        }
+
 class BaseLLMClient(ABC):
     """Abstract base class for LLM clients"""
 
@@ -163,7 +194,7 @@ def get_client(provider: str = "Gemini", **kwargs) -> BaseLLMClient:
         raise ValueError(f"Unknonwn Provider: {provider}")
 
 def main():
-    client = get_client("gemini", model="gemini-flash-2.5")
+    client = get_client("gemini", model="gemini-3-pro-preview")
 
     # Calculate next 7 days
     today = datetime.now() + timedelta(days=1)  # Start from tomorrow
