@@ -7,12 +7,18 @@ Designed for easy provider switching.
 
 import json
 import os
+import sys
+
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
-from typing import Optional, List, Dict, Any
+from typing import List, Dict
+
 from dotenv import load_dotenv
 from google import genai  
 from google.genai import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from prompts import load_prompt
 
 class LLMResponse:
     """Standardized response format across providers."""
@@ -169,7 +175,7 @@ class GeminiClient(BaseLLMClient):
 
     def query_with_search(
             self,
-            prompt: str,
+            user_prompt: str,
             system_prompt: str = None,
             temperature: float = 0.7,
             thinking_budget: int = 8192
@@ -197,7 +203,7 @@ class GeminiClient(BaseLLMClient):
             
             response = self.client.models.generate_content(
                 model = self.model,
-                contents = prompt,
+                contents = user_prompt,
                 config = config,
             )
 
@@ -245,34 +251,20 @@ def main():
     try:
         client = get_client("gemini", model="gemini-3-pro-preview")
 
-        # Calculate next 7 days
-        today = datetime.now() + timedelta(days=1)  # Start from tomorrow
-        end_date = today + timedelta(days=10)
-        
-        # Format dates for prompt
+        today = datetime.now()
+        end_date = today + timedelta(days = 10)
         today_str = today.strftime("%B %d, %Y")  # e.g., "February 15, 2026"
         end_date_str = end_date.strftime("%B %d, %Y")  # e.g., "February 22, 2026"
+
+        prompt = load_prompt("events/hyderabad_v1.yaml")
         
-        # TODO: Move the prompts to a prompts folder with versioning
-        prompt = f"""Find family friendly events happening between {today_str} and {end_date_str} in Hyderabad, India.
-
-        Today's date is {today_str}.
-
-        Format the response for WhatsApp:
-        - Use *bold* for event names
-        - Use _italic_ for dates/times
-        - Use • for bullet points
-        - Keep it concise
-        - No markdown headings (no ##)
-        - Include direct URLs (not markdown links)
-
-        Include: Event name, date, time, location, and source URL."""
-
-        system_prompt = "Format for WhatsApp. Group events by date and then by popularity."
-
         result = client.query_with_search(
-                prompt=prompt, 
-                system_prompt=system_prompt)
+                user_prompt =
+                    prompt.render(start_date=today_str, end_date=end_date_str), 
+                system_prompt = prompt.system_prompt,
+                temperature = prompt.config.get("temperature", 0.3),
+                thinking_budget = prompt.config.get("thinking_budget", -1),
+                )
 
         if result.success:
             output = N8NOutput(
