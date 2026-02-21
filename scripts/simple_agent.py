@@ -47,36 +47,63 @@ class LLMResponse:
             "error": self.error,
         }
 
-class LLMResponseV2:
+class N8NOutput:
     def __init__(
-            self,
-            model: str,
-            content: str,
-            sources: List[Dict] = None,
-            usage: Dict = None,
-            error: str = None,
+        self,
+        message: str,
+        success: bool = True,
+        recipients: List[str] = None,
+        group_ids: List[str] = None,
+        sources: List[Dict] = None,
+        error: str = None,
     ):
-        self.model = model
-        self.content = content
+        self.message = message
+        self.success = success
+        self.recipients = recipients or []
+        self.group_ids = group_ids or []
         self.sources = sources or []
-        self.usage = usage or {}
         self.error = error
         self.timestamp = datetime.now().isoformat()
+
     
-    @property
-    def success(self) -> bool:
-        return self.error is None
-    
-    def to_dict(self) -> dict:
-        return {
-            "status": "success" if self.success else "error",
-            "timestamp": self.timestamp,
-            "model": self.model,
-            "content": self.content,
-            "sources": self.sources,
-            "usage": self.usage,
-            "error": self.error
+    def to_json(self) -> str:
+        """
+        Output as JSON string - THIS IS WHAT N8N READS.
+        
+        Example output:
+        {
+            "success": true,
+            "message": "🎉 *Weekend Events*\n\n• *Event Name*...",
+            "recipients": ["919876543210"],
+            "group_ids": ["123456789@g.us"],
+            "sources": [{"title": "EventBrite", "uri": "https://..."}],
+            "timestamp": "2026-02-21T10:30:00"
         }
+        """
+        return json.dumps({
+            "success": self.success,
+            "message": self.message,
+            "recipients": self.recipients,
+            "group_ids": self.group_ids,
+            "sources": self.sources,
+            "error": self.error,
+            "timestamp": self.timestamp,
+        })
+
+    def print_for_n8n(self):
+        """
+        Print JSON to stdout for n8n to capture.
+        
+        IMPORTANT: This must be the ONLY print statement when running in n8n mode.
+        Any other prints (debug, errors) will break JSON parsing.
+        """
+        print(self.to_json())
+
+# =============================================================================
+# BASE CLIENT (Abstract)
+# =============================================================================
+# Abstract base class defines the interface all LLM clients must implement.
+# This is the "contract" - any new provider (OpenAI, Claude) must have these methods.
 
 class BaseLLMClient(ABC):
     """Abstract base class for LLM clients"""
@@ -88,6 +115,12 @@ class BaseLLMClient(ABC):
     @abstractmethod
     def query_with_search(self, prompt: str, **kwargs) -> LLMResponse:
         pass
+
+# =============================================================================
+# GEMINI CLIENT
+# =============================================================================
+# Concrete implementation for Google's Gemini API.
+# Supports both regular queries and search-grounded queries.
 
 class GeminiClient(BaseLLMClient):
     """Gemini client with support for both standard and search-grounded queries."""
@@ -139,6 +172,7 @@ class GeminiClient(BaseLLMClient):
             prompt: str,
             system_prompt: str = None,
             temperature: float = 0.7,
+            thinking_budget: int = 8192
     ) -> LLMResponse:
         """Query with search grounding using Gemini's Search API."""
 
@@ -148,8 +182,13 @@ class GeminiClient(BaseLLMClient):
                 google_search = types.GoogleSearch()
             )
 
+            thinking_config = types.ThinkingConfig(
+                thinking_budget=thinking_budget
+            )
+
             config = types.GenerateContentConfig(
                 temperature=temperature,
+                thinking_config=thinking_config,
                 tools=[google_search_tool],
             )
 
@@ -188,47 +227,74 @@ class GeminiClient(BaseLLMClient):
             )
             
 def get_client(provider: str = "Gemini", **kwargs) -> BaseLLMClient:
+    """
+    Factory function to get the appropriate LLM client.
+    
+    Usage:
+        client = get_client("gemini", model="gemini-2.5-flash")
+        client = get_client("openai", model="gpt-4")  # Future
+    """
+    provider = provider.lower()
+
     if provider == "gemini":
         return GeminiClient(**kwargs)
     else:
         raise ValueError(f"Unknonwn Provider: {provider}")
 
 def main():
-    client = get_client("gemini", model="gemini-3-pro-preview")
+    try:
+        client = get_client("gemini", model="gemini-3-pro-preview")
 
-    # Calculate next 7 days
-    today = datetime.now() + timedelta(days=1)  # Start from tomorrow
-    end_date = today + timedelta(days=10)
-    
-    # Format dates for prompt
-    today_str = today.strftime("%B %d, %Y")  # e.g., "February 15, 2026"
-    end_date_str = end_date.strftime("%B %d, %Y")  # e.g., "February 22, 2026"
-    
-    prompt = f"""Find family friendly events happening between {today_str} and {end_date_str} in Hyderabad, India.
+        # Calculate next 7 days
+        today = datetime.now() + timedelta(days=1)  # Start from tomorrow
+        end_date = today + timedelta(days=10)
+        
+        # Format dates for prompt
+        today_str = today.strftime("%B %d, %Y")  # e.g., "February 15, 2026"
+        end_date_str = end_date.strftime("%B %d, %Y")  # e.g., "February 22, 2026"
+        
+        # TODO: Move the prompts to a prompts folder with versioning
+        prompt = f"""Find family friendly events happening between {today_str} and {end_date_str} in Hyderabad, India.
 
-    Today's date is {today_str}.
+        Today's date is {today_str}.
 
-    Format the response for WhatsApp:
-    - Use *bold* for event names
-    - Use _italic_ for dates/times
-    - Use • for bullet points
-    - Keep it concise
-    - No markdown headings (no ##)
-    - Include direct URLs (not markdown links)
+        Format the response for WhatsApp:
+        - Use *bold* for event names
+        - Use _italic_ for dates/times
+        - Use • for bullet points
+        - Keep it concise
+        - No markdown headings (no ##)
+        - Include direct URLs (not markdown links)
 
-    Include: Event name, date, time, location, and source URL."""
-    result = client.query_with_search(prompt=prompt, system_prompt="Format for WhatsApp.Group events by date and then by popularity.")
-    
-    # Print raw content (copy this for WhatsApp)
-    print("=" * 50)
-    print("COPY BELOW FOR WHATSAPP:")
-    print("=" * 50)
-    print(result.content)
-    print("=" * 50)
-    
-    # Also print JSON for debugging (optional)
-    print(json.dumps(result.to_dict(), indent=2))
+        Include: Event name, date, time, location, and source URL."""
 
+        system_prompt = "Format for WhatsApp. Group events by date and then by popularity."
+
+        result = client.query_with_search(
+                prompt=prompt, 
+                system_prompt=system_prompt)
+
+        if result.success:
+            output = N8NOutput(
+                success=True,
+                message=result.content,
+                sources=result.sources,
+                recipients=["120363421880728363@g.us", "918886525500"]
+            )
+        else:
+            output = N8NOutput(
+                success=False,
+                message="Failed to fetch events, Please try again later.",
+                error=result.error,
+            )
+    except Exception as e:
+        output = N8NOutput(
+            success=False,
+            message="An error occurred while processing your request.",
+            error=f"{type(e).__name__}: {str(e)}",
+        )
+
+    output.print_for_n8n()
 
 if __name__ == "__main__":
     main()
