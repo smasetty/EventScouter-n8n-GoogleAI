@@ -1,6 +1,7 @@
 const express = require('express');
-const { makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
+const { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
+const pino = require('pino');
 
 const app = express();
 app.use(express.json());
@@ -10,13 +11,57 @@ const PORT = process.env.PORT || 3000;
 let sock = null;
 let connectionStatus = 'disconnected';
 let qrCode = null;
+let reconnectAttempts = 0;
+let reconnectTimeout = null;
+
+// Exponential backoff configuration
+const INITIAL_RETRY_DELAY = 3000;
+const MAX_RETRY_DELAY = 60000;
+const MAX_RECONNECT_ATTEMPTS = 50;
+
+function getRetryDelay() {
+    const delay = Math.min(INITIAL_RETRY_DELAY * Math.pow(1.5, reconnectAttempts), MAX_RETRY_DELAY);
+    return delay + Math.random() * 1000; // Add jitter
+}
+
+async function cleanupSocket() {
+    if (reconnectTimeout) {
+        clearTimeout(reconnectTimeout);
+        reconnectTimeout = null;
+    }
+    if (sock) {
+        try {
+            sock.ev.removeAllListeners();
+            await sock.ws.close();
+        } catch (e) {
+            // Ignore cleanup errors
+        }
+        sock = null;
+    }
+}
 
 async function connectWhatsApp() {
+    await cleanupSocket();
+    
     const { state, saveCreds } = await useMultiFileAuthState('./auth');
+    const { version } = await fetchLatestBaileysVersion();
+    
+    console.log(`[${new Date().toISOString()}] Connecting with Baileys version: ${version.join('.')}`);
     
     sock = makeWASocket({
         auth: state,
-        printQRInTerminal: true,
+        version,
+        // Connection stability options
+        connectTimeoutMs: 60000,
+        keepAliveIntervalMs: 30000,
+        retryRequestDelayMs: 2000,
+        defaultQueryTimeoutMs: 60000,
+        // Use a proper logger instead of deprecated printQRInTerminal
+        logger: pino({ level: 'warn' }),
+        // Mark as online when connected
+        markOnlineOnConnect: true,
+        // Generate high-quality links
+        generateHighQualityLinkPreview: false,
     });
     
     sock.ev.on('creds.update', saveCreds);
@@ -33,19 +78,26 @@ async function connectWhatsApp() {
         if (connection === 'open') {
             connectionStatus = 'connected';
             qrCode = null;
-            console.log('✅ Connected to WhatsApp!');
+            reconnectAttempts = 0; // Reset on successful connection
+            console.log(`[${new Date().toISOString()}] ✅ Connected to WhatsApp!`);
         }
         
         if (connection === 'close') {
-            const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
             connectionStatus = 'disconnected';
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
             
-            console.log('Connection closed. Reconnecting:', shouldReconnect);
+            console.log(`[${new Date().toISOString()}] Connection closed. Status: ${statusCode}, Reconnecting: ${shouldReconnect}`);
             
-            if (shouldReconnect) {
-                setTimeout(connectWhatsApp, 3000);
-            } else {
+            if (shouldReconnect && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+                reconnectAttempts++;
+                const delay = getRetryDelay();
+                console.log(`[${new Date().toISOString()}] Reconnect attempt ${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS} in ${Math.round(delay/1000)}s`);
+                reconnectTimeout = setTimeout(connectWhatsApp, delay);
+            } else if (statusCode === DisconnectReason.loggedOut) {
                 console.log('Logged out. Delete ./auth folder and restart to re-authenticate.');
+            } else {
+                console.log('Max reconnect attempts reached. Please restart the service.');
             }
         }
     });
@@ -64,6 +116,8 @@ app.get('/health', (req, res) => {
         status: connectionStatus,
         timestamp: new Date().toISOString(),
         qrPending: qrCode !== null,
+        reconnectAttempts,
+        maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
     });
 });
 
