@@ -113,25 +113,41 @@ function formatError(error) {
     };
 }
 
+// Critical events that should always be visible in systemctl status
+const CRITICAL_CONNECTION_EVENTS = ['connected', 'disconnected', 'connecting'];
+
 // Log connection events
 function logConnectionEvent(event, details = {}) {
     const timestamp = new Date().toISOString();
+    const message = `Connection: ${event}`;
+    
     connectionLogger.info({
         event,
         timestamp,
         ...details,
-    }, `Connection: ${event}`);
+    }, message);
+    
+    // Ensure critical events are visible in systemctl status
+    if (CRITICAL_CONNECTION_EVENTS.includes(event)) {
+        const icon = event === 'connected' ? '✅' : event === 'disconnected' ? '❌' : '🔄';
+        console.log(`[${timestamp}] ${icon} CRITICAL: ${message}`);
+    }
 }
 
 // Log connection errors
 function logConnectionError(event, error, details = {}) {
     const timestamp = new Date().toISOString();
+    const message = `Connection Error: ${event} - ${error?.message || 'Unknown error'}`;
+    
     connectionLogger.error({
         event,
         timestamp,
         error: formatError(error),
         ...details,
-    }, `Connection Error: ${event}`);
+    }, message);
+    
+    // Always show connection errors in systemctl status
+    console.error(`[${timestamp}] ❌ CRITICAL: ${message}`);
 }
 
 // Log message operations
@@ -169,6 +185,7 @@ function logMessageSendSuccess(type, recipient, requestId, details = {}) {
 function logMessageSendError(type, recipient, requestId, error, details = {}) {
     const timestamp = new Date().toISOString();
     const duration = details.startTime ? Date.now() - details.startTime : undefined;
+    const message = `❌ Message send failed to ${maskPhoneNumber(recipient)}: ${error.message}`;
     
     messageLogger.error({
         action: 'send_error',
@@ -179,7 +196,10 @@ function logMessageSendError(type, recipient, requestId, error, details = {}) {
         durationMs: duration,
         error: formatError(error),
         retryable: isRetryableError(error),
-    }, `❌ Message send failed to ${maskPhoneNumber(recipient)}: ${error.message}`);
+    }, message);
+    
+    // Always show send errors in systemctl status
+    console.error(`[${timestamp}] CRITICAL: ${message} [${requestId}]`);
 }
 
 // Log incoming messages
@@ -238,21 +258,33 @@ function logApiResponse(req, res, requestId, details = {}) {
 
 // Log reconnection attempts
 function logReconnectAttempt(attempt, maxAttempts, delay) {
+    const timestamp = new Date().toISOString();
+    const message = `🔄 Reconnect attempt ${attempt}/${maxAttempts} in ${Math.round(delay/1000)}s`;
+    
     connectionLogger.warn({
         action: 'reconnect_attempt',
         attempt,
         maxAttempts,
         delayMs: delay,
-        timestamp: new Date().toISOString(),
-    }, `🔄 Reconnect attempt ${attempt}/${maxAttempts} in ${Math.round(delay/1000)}s`);
+        timestamp,
+    }, message);
+    
+    // Always show reconnect attempts in systemctl status
+    console.log(`[${timestamp}] CRITICAL: ${message}`);
 }
 
 // Log QR code generation
 function logQrGenerated() {
+    const timestamp = new Date().toISOString();
+    const message = '📱 QR code generated - scan with WhatsApp';
+    
     connectionLogger.info({
         action: 'qr_generated',
-        timestamp: new Date().toISOString(),
-    }, '📱 QR code generated - scan with WhatsApp');
+        timestamp,
+    }, message);
+    
+    // Always show QR prompt in systemctl status
+    console.log(`[${timestamp}] CRITICAL: ${message}`);
 }
 
 // Utility functions
