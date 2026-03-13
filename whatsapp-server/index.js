@@ -77,7 +77,12 @@ async function connectWhatsApp() {
         keepAliveIntervalMs: 30000,
         retryRequestDelayMs: 2000,
         defaultQueryTimeoutMs: 60000,
+        // Sync configuration - increase timeout to reduce "AwaitingInitialSync" warnings
+        // on slower connections (like Raspberry Pi)
+        syncFullHistory: false,  // Don't sync full message history (faster startup)
         // Use structured logger for Baileys internals
+        // Note: Baileys may log "Timeout in AwaitingInitialSync" - this is a self-recovery
+        // mechanism when sync takes too long, connection should still work
         logger: baileysLogger,
         // Mark as online when connected
         markOnlineOnConnect: true,
