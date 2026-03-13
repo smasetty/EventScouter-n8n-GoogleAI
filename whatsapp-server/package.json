@@ -18,6 +18,7 @@
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc.9",
     "express": "^5.2.1",
+    "link-preview-js": "^3.2.0",
     "pino": "^9.0.0",
     "pino-pretty": "^11.0.0",
     "pino-roll": "^2.2.0",
