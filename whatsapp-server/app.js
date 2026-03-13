@@ -1,4 +1,14 @@
 const express = require('express');
+const {
+    logger,
+    apiLogger,
+    requestLoggerMiddleware,
+    logMessageSend,
+    logMessageSendSuccess,
+    logMessageSendError,
+    formatError,
+    generateRequestId,
+} = require('./logger');
 
 // Exponential backoff configuration
 const INITIAL_RETRY_DELAY = 3000;
@@ -54,6 +64,11 @@ function formatPhoneJid(phone) {
 function createApp(dependencies = {}) {
     const app = express();
     app.use(express.json());
+    
+    // Add request logging middleware (skip in test mode)
+    if (process.env.NODE_ENV !== 'test') {
+        app.use(requestLoggerMiddleware);
+    }
 
     // Allow dependency injection for testing
     const getSock = dependencies.getSock || (() => state.sock);
@@ -75,39 +90,68 @@ function createApp(dependencies = {}) {
     // Send message endpoint
     app.post('/send', async (req, res) => {
         const { phone, message } = req.body;
+        const requestId = req.requestId || generateRequestId();
+        const startTime = Date.now();
         
         if (!phone || !message) {
+            apiLogger.warn({ requestId, phone: !!phone, message: !!message }, 'Missing required fields');
             return res.status(400).json({ 
-                error: 'Missing required fields: phone, message' 
+                error: 'Missing required fields: phone, message',
+                requestId,
             });
         }
         
-        if (getConnectionStatus() !== 'connected') {
+        const connectionStatus = getConnectionStatus();
+        if (connectionStatus !== 'connected') {
+            apiLogger.warn({ requestId, status: connectionStatus }, 'Send attempted while disconnected');
             return res.status(503).json({ 
                 error: 'WhatsApp not connected',
-                status: getConnectionStatus(),
+                status: connectionStatus,
+                requestId,
             });
         }
         
+        const cleanPhone = formatPhoneNumber(phone);
+        const jid = formatPhoneJid(phone);
+        
+        // Log the send attempt
+        logMessageSend('direct', cleanPhone, { 
+            requestId, 
+            messageLength: message.length 
+        });
+        
         try {
-            const cleanPhone = formatPhoneNumber(phone);
-            const jid = formatPhoneJid(phone);
             const sock = getSock();
             
-            await sock.sendMessage(jid, { text: message });
+            // Log detailed socket state before sending
+            apiLogger.debug({
+                requestId,
+                socketState: sock?.ws?.readyState,
+                hasUser: !!sock?.user,
+            }, 'Socket state before send');
             
-            console.log(`✉️  Message sent to ${cleanPhone}`);
+            const result = await sock.sendMessage(jid, { text: message });
+            
+            logMessageSendSuccess('direct', cleanPhone, requestId, {
+                startTime,
+                messageId: result?.key?.id,
+            });
             
             res.json({ 
                 success: true, 
                 phone: cleanPhone,
                 timestamp: new Date().toISOString(),
+                requestId,
+                messageId: result?.key?.id,
             });
         } catch (error) {
-            console.error('Send error:', error);
+            logMessageSendError('direct', cleanPhone, requestId, error, { startTime });
+            
             res.status(500).json({ 
                 error: error.message,
                 code: error.code || 'UNKNOWN',
+                requestId,
+                details: formatError(error),
             });
         }
     });
@@ -115,53 +159,90 @@ function createApp(dependencies = {}) {
     // Send to group endpoint
     app.post('/send-group', async (req, res) => {
         const { groupId, message } = req.body;
+        const requestId = req.requestId || generateRequestId();
+        const startTime = Date.now();
         
         if (!groupId || !message) {
+            apiLogger.warn({ requestId, groupId: !!groupId, message: !!message }, 'Missing required fields');
             return res.status(400).json({ 
-                error: 'Missing required fields: groupId, message' 
+                error: 'Missing required fields: groupId, message',
+                requestId,
             });
         }
         
-        if (getConnectionStatus() !== 'connected') {
+        const connectionStatus = getConnectionStatus();
+        if (connectionStatus !== 'connected') {
+            apiLogger.warn({ requestId, status: connectionStatus }, 'Group send attempted while disconnected');
             return res.status(503).json({ 
                 error: 'WhatsApp not connected',
-                status: getConnectionStatus(),
+                status: connectionStatus,
+                requestId,
             });
         }
         
+        const jid = formatGroupJid(groupId);
+        
+        // Log the send attempt
+        logMessageSend('group', groupId, { 
+            requestId, 
+            messageLength: message.length 
+        });
+        
         try {
-            const jid = formatGroupJid(groupId);
             const sock = getSock();
             
-            await sock.sendMessage(jid, { text: message });
+            // Log detailed socket state before sending
+            apiLogger.debug({
+                requestId,
+                socketState: sock?.ws?.readyState,
+                hasUser: !!sock?.user,
+            }, 'Socket state before group send');
             
-            console.log(`✉️  Message sent to group ${groupId}`);
+            const result = await sock.sendMessage(jid, { text: message });
+            
+            logMessageSendSuccess('group', groupId, requestId, {
+                startTime,
+                messageId: result?.key?.id,
+            });
             
             res.json({ 
                 success: true, 
                 groupId,
                 timestamp: new Date().toISOString(),
+                requestId,
+                messageId: result?.key?.id,
             });
         } catch (error) {
-            console.error('Send error:', error);
+            logMessageSendError('group', groupId, requestId, error, { startTime });
+            
             res.status(500).json({ 
                 error: error.message,
                 code: error.code || 'UNKNOWN',
+                requestId,
+                details: formatError(error),
             });
         }
     });
 
     // List groups endpoint
     app.get('/groups', async (req, res) => {
-        if (getConnectionStatus() !== 'connected') {
+        const requestId = req.requestId || generateRequestId();
+        const startTime = Date.now();
+        
+        const connectionStatus = getConnectionStatus();
+        if (connectionStatus !== 'connected') {
+            apiLogger.warn({ requestId, status: connectionStatus }, 'Groups fetch attempted while disconnected');
             return res.status(503).json({ 
                 error: 'WhatsApp not connected',
-                status: getConnectionStatus(),
+                status: connectionStatus,
+                requestId,
             });
         }
         
         try {
             const sock = getSock();
+            apiLogger.debug({ requestId }, 'Fetching groups');
+            
             const groups = await sock.groupFetchAllParticipating();
             const groupList = Object.values(groups).map(g => ({
                 id: g.id,
@@ -169,10 +250,27 @@ function createApp(dependencies = {}) {
                 participants: g.participants?.length || 0,
             }));
             
-            res.json({ groups: groupList });
+            const duration = Date.now() - startTime;
+            apiLogger.info({ 
+                requestId, 
+                groupCount: groupList.length, 
+                durationMs: duration 
+            }, `Fetched ${groupList.length} groups in ${duration}ms`);
+            
+            res.json({ groups: groupList, requestId });
         } catch (error) {
-            console.error('Groups fetch error:', error);
-            res.status(500).json({ error: error.message });
+            const duration = Date.now() - startTime;
+            apiLogger.error({
+                requestId,
+                durationMs: duration,
+                error: formatError(error),
+            }, `Groups fetch failed: ${error.message}`);
+            
+            res.status(500).json({ 
+                error: error.message,
+                requestId,
+                details: formatError(error),
+            });
         }
     });
 

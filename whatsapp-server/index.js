@@ -1,6 +1,5 @@
 const { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
-const pino = require('pino');
 const { 
     createApp, 
     getState, 
@@ -8,6 +7,18 @@ const {
     getRetryDelay, 
     MAX_RECONNECT_ATTEMPTS 
 } = require('./app');
+const {
+    logger,
+    baileysLogger,
+    logConnectionEvent,
+    logConnectionError,
+    logReconnectAttempt,
+    logQrGenerated,
+    logMessageReceived,
+    formatError,
+    LOG_FILE,
+    ERROR_LOG_FILE,
+} = require('./logger');
 
 const PORT = process.env.PORT || 3000;
 
@@ -31,10 +42,32 @@ async function cleanupSocket() {
 async function connectWhatsApp() {
     await cleanupSocket();
     
-    const { state: authState, saveCreds } = await useMultiFileAuthState('./auth');
-    const { version } = await fetchLatestBaileysVersion();
+    logConnectionEvent('connecting', { action: 'init' });
     
-    console.log(`[${new Date().toISOString()}] Connecting with Baileys version: ${version.join('.')}`);
+    let authState, saveCreds;
+    try {
+        const authResult = await useMultiFileAuthState('./auth');
+        authState = authResult.state;
+        saveCreds = authResult.saveCreds;
+        logConnectionEvent('auth_loaded', { success: true });
+    } catch (error) {
+        logConnectionError('auth_load_failed', error);
+        throw error;
+    }
+    
+    let version;
+    try {
+        const versionResult = await fetchLatestBaileysVersion();
+        version = versionResult.version;
+        logConnectionEvent('version_fetched', { version: version.join('.') });
+    } catch (error) {
+        logConnectionError('version_fetch_failed', error);
+        // Use a fallback version
+        version = [2, 2413, 1];
+        logConnectionEvent('version_fallback', { version: version.join('.') });
+    }
+    
+    logger.info(`Connecting with Baileys version: ${version.join('.')}`);
     
     const sock = makeWASocket({
         auth: authState,
@@ -44,8 +77,8 @@ async function connectWhatsApp() {
         keepAliveIntervalMs: 30000,
         retryRequestDelayMs: 2000,
         defaultQueryTimeoutMs: 60000,
-        // Use a proper logger instead of deprecated printQRInTerminal
-        logger: pino({ level: 'warn' }),
+        // Use structured logger for Baileys internals
+        logger: baileysLogger,
         // Mark as online when connected
         markOnlineOnConnect: true,
         // Generate high-quality links
@@ -54,16 +87,31 @@ async function connectWhatsApp() {
     
     setState({ sock });
     
-    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('creds.update', async () => {
+        try {
+            await saveCreds();
+            logConnectionEvent('creds_saved', { success: true });
+        } catch (error) {
+            logConnectionError('creds_save_failed', error);
+        }
+    });
     
     sock.ev.on('connection.update', async (update) => {
         const { connection, lastDisconnect, qr } = update;
         const currentState = getState();
         
+        // Log raw connection update for debugging
+        logConnectionEvent('connection_update', {
+            connection,
+            hasQr: !!qr,
+            hasLastDisconnect: !!lastDisconnect,
+            statusCode: lastDisconnect?.error?.output?.statusCode,
+        });
+        
         if (qr) {
             setState({ qrCode: qr });
             qrcode.generate(qr, { small: true });
-            console.log('\n📱 Scan the QR code above with WhatsApp\n');
+            logQrGenerated();
         }
         
         if (connection === 'open') {
@@ -72,49 +120,80 @@ async function connectWhatsApp() {
                 qrCode: null, 
                 reconnectAttempts: 0 
             });
-            console.log(`[${new Date().toISOString()}] ✅ Connected to WhatsApp!`);
+            logConnectionEvent('connected', {
+                reconnectAttempts: currentState.reconnectAttempts,
+            });
+            logger.info('✅ Connected to WhatsApp!');
         }
         
         if (connection === 'close') {
             setState({ connectionStatus: 'disconnected' });
             const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const errorMessage = lastDisconnect?.error?.message;
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
             
-            console.log(`[${new Date().toISOString()}] Connection closed. Status: ${statusCode}, Reconnecting: ${shouldReconnect}`);
+            logConnectionEvent('disconnected', {
+                statusCode,
+                errorMessage,
+                shouldReconnect,
+                disconnectReason: getDisconnectReasonName(statusCode),
+                error: lastDisconnect?.error ? formatError(lastDisconnect.error) : undefined,
+            });
             
             if (shouldReconnect && currentState.reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
                 const newAttempts = currentState.reconnectAttempts + 1;
                 setState({ reconnectAttempts: newAttempts });
                 const delay = getRetryDelay(newAttempts);
-                console.log(`[${new Date().toISOString()}] Reconnect attempt ${newAttempts}/${MAX_RECONNECT_ATTEMPTS} in ${Math.round(delay/1000)}s`);
+                logReconnectAttempt(newAttempts, MAX_RECONNECT_ATTEMPTS, delay);
                 const timeout = setTimeout(connectWhatsApp, delay);
                 setState({ reconnectTimeout: timeout });
             } else if (statusCode === DisconnectReason.loggedOut) {
-                console.log('Logged out. Delete ./auth folder and restart to re-authenticate.');
+                logger.warn('Logged out. Delete ./auth folder and restart to re-authenticate.');
             } else {
-                console.log('Max reconnect attempts reached. Please restart the service.');
+                logger.error({ attempts: currentState.reconnectAttempts }, 'Max reconnect attempts reached. Please restart the service.');
             }
         }
     });
     
     sock.ev.on('messages.upsert', (m) => {
-        // Log incoming messages (optional, for debugging)
-        if (m.type === 'notify') {
-            console.log('📩 New message received');
+        if (m.type === 'notify' && m.messages) {
+            for (const message of m.messages) {
+                logMessageReceived(message, {
+                    messageCount: m.messages.length,
+                    upsertType: m.type,
+                });
+            }
         }
     });
+}
+
+// Helper to get human-readable disconnect reason
+function getDisconnectReasonName(code) {
+    const reasons = {
+        [DisconnectReason.badSession]: 'badSession',
+        [DisconnectReason.connectionClosed]: 'connectionClosed',
+        [DisconnectReason.connectionLost]: 'connectionLost',
+        [DisconnectReason.connectionReplaced]: 'connectionReplaced',
+        [DisconnectReason.loggedOut]: 'loggedOut',
+        [DisconnectReason.restartRequired]: 'restartRequired',
+        [DisconnectReason.timedOut]: 'timedOut',
+    };
+    return reasons[code] || `unknown(${code})`;
 }
 
 // Create and start the Express app
 const app = createApp();
 
 app.listen(PORT, () => {
-    console.log(`\n🚀 WhatsApp API server running on http://localhost:${PORT}`);
-    console.log('\nEndpoints:');
-    console.log('  GET  /health     - Check connection status');
-    console.log('  POST /send       - Send message { phone, message }');
-    console.log('  POST /send-group - Send to group { groupId, message }');
-    console.log('  GET  /groups     - List all groups\n');
+    logger.info({ port: PORT }, `🚀 WhatsApp API server running on http://localhost:${PORT}`);
+    logger.info(`Logs are being written to:`);
+    logger.info(`  - All logs: ${LOG_FILE}`);
+    logger.info(`  - Errors only: ${ERROR_LOG_FILE}`);
+    logger.info('\nEndpoints:');
+    logger.info('  GET  /health     - Check connection status');
+    logger.info('  POST /send       - Send message { phone, message }');
+    logger.info('  POST /send-group - Send to group { groupId, message }');
+    logger.info('  GET  /groups     - List all groups\n');
     
     // Connect to WhatsApp
     connectWhatsApp();

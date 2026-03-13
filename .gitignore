@@ -13,6 +13,13 @@ build/
 dist/
 *.egg-info/
 
+# Node.js
+node_modules/
+
+# Logs
+whatsapp-server/logs/
+*.log
+
 # Environment variables (API keys, secrets)
 .env
 .env.local
