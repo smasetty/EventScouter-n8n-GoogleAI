@@ -20,6 +20,8 @@ const LOG_ROTATION_CONFIG = {
     frequency: process.env.LOG_FREQUENCY || 'daily',
     // Keep max 7 rotated files (1 week of history)
     limit: { count: parseInt(process.env.LOG_MAX_FILES || '7', 10) },
+    // Include timestamp in rotated file names: whatsapp-server.2026-03-13.log
+    dateFormat: 'yyyy-MM-dd',
 };
 
 // Create transport for file output with rotation
@@ -45,6 +47,7 @@ const transport = pino.transport({
                 size: LOG_ROTATION_CONFIG.size,
                 frequency: LOG_ROTATION_CONFIG.frequency,
                 limit: LOG_ROTATION_CONFIG.limit,
+                dateFormat: LOG_ROTATION_CONFIG.dateFormat,
                 mkdir: true,
             },
         },
@@ -57,6 +60,7 @@ const transport = pino.transport({
                 size: LOG_ROTATION_CONFIG.size,
                 frequency: LOG_ROTATION_CONFIG.frequency,
                 limit: LOG_ROTATION_CONFIG.limit,
+                dateFormat: LOG_ROTATION_CONFIG.dateFormat,
                 mkdir: true,
             },
         },
