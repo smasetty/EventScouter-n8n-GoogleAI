@@ -11,7 +11,7 @@ const {
     INITIAL_RETRY_DELAY,
     MAX_RETRY_DELAY,
     MAX_RECONNECT_ATTEMPTS,
-} = require('../app');
+} = require('../src/whatsapp-server/app');
 
 describe('Utility Functions', () => {
     describe('formatPhoneNumber', () => {

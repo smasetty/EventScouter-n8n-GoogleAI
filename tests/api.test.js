@@ -1,5 +1,5 @@
 const request = require('supertest');
-const { createApp, resetState } = require('../app');
+const { createApp, resetState } = require('../src/whatsapp-server/app');
 
 describe('API Endpoints', () => {
     let app;

@@ -1,4 +1,4 @@
-#!usr/bin/env python3
+#!/usr/bin/env python3
 
 """
 Unified LLM client supporting multiple providers and search grounding.
@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from google import genai  
 from google.genai import types
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from prompts import load_prompt
 
 class LLMResponse:
