@@ -6,21 +6,25 @@ applyTo: "src/agents/**"
 
 ## Module Structure
 
-- `simple_agent.py` — Main entry point. Contains LLM client classes and n8n output formatting.
-- `hello_world.py` — Minimal test script for verifying n8n can execute Python on the host.
+- `simple_agent.py` — Main entry point invoked by n8n via SSH. Contains only `main()`.
+- `llm_response.py` — `LLMResponse` standardized response wrapper.
+- `n8n_output.py` — `N8NOutput` JSON formatter for n8n stdout contract.
+- `base_client.py` — `BaseLLMClient` abstract interface (ABC).
+- `gemini_client.py` — `GeminiClient` implementation + `get_client()` factory.
+- `__init__.py` — Package exports.
 - Tests live in `tests/` at the project root (`test_prompts.py`, `test_whatsapp.py`).
 
 ## Class Hierarchy
 
 ```
-BaseLLMClient (ABC)
-  └── GeminiClient
+BaseLLMClient (ABC)                    ← base_client.py
+  └── GeminiClient                     ← gemini_client.py
         ├── query()              — Basic Gemini query
         └── query_with_search()  — Query with Google Search grounding + thinking
 ```
 
-- `LLMResponse` — Standardized response wrapper (content, model, sources, usage, error)
-- `N8NOutput` — Formats output as JSON for n8n to parse from stdout
+- `LLMResponse` (`llm_response.py`) — Standardized response wrapper (content, model, sources, usage, error)
+- `N8NOutput` (`n8n_output.py`) — Formats output as JSON for n8n to parse from stdout
 
 ## Adding a New LLM Provider
 
