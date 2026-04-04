@@ -48,16 +48,10 @@ class GeminiClient(BaseLLMClient):
                 contents=prompt,
             )
 
-            if response.text is None:
-                return LLMResponse(
-                    content="",
-                    model=self.model,
-                    error="Empty response from Gemini",
-                )
-
             return LLMResponse(
-                content=response.text,
+                content=response.text or "",
                 model=self.model,
+                error=None if response.text else "Empty response from Gemini",
             )
         except Exception as e:
             return LLMResponse(
