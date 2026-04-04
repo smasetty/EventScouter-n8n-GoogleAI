@@ -4,14 +4,14 @@
 Test script for prompt loading and rendering.
 
 Usage:
-    python scripts/tests/test_prompts.py
+    python tests/test_prompts.py
 """
 
 import sys
 import os
 
 # Add parent directories to path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from prompts import load_prompt, list_prompts
 

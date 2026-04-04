@@ -100,7 +100,7 @@ def run_tests(phone: Optional[str] = None, group_id: Optional[str] = None):
             print(f"    ❌ Error: {result.get('error')}")
     else:
         print("\n[3] Send Message - SKIPPED (no phone number provided)")
-        print("    Usage: python test_whatsapp.py --phone 919876543210")
+        print("    Usage: python tests/test_whatsapp.py --phone 919876543210")
     
     print("\n" + "=" * 50)
     print("Tests complete!")

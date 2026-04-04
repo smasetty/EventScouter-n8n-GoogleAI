@@ -47,24 +47,31 @@ Automated daily workflow running on Raspberry Pi 5 that uses Google Gemini API w
 
 ```
 n8n-orchestration/
-├── scripts/
-│   ├── simple_agent.py      # Main AI agent script
-│   └── tests/
-│       └── test_whatsapp.py # WhatsApp API tests
+├── src/
+│   ├── agents/
+│   │   ├── simple_agent.py      # Main AI agent script
+│   │   └── hello_world.py       # n8n Python execution test
+│   └── whatsapp-server/
+│       ├── index.js             # Baileys connection + Express server
+│       ├── app.js               # REST API endpoints
+│       ├── logger.js            # Pino structured logging
+│       └── package.json         # Node.js dependencies
 ├── prompts/
-│   ├── __init__.py          # Package exports
-│   ├── prompt.py            # Prompt dataclass
-│   ├── loader.py            # YAML loader utilities
+│   ├── __init__.py              # Package exports
+│   ├── prompt.py                # Prompt dataclass
+│   ├── loader.py                # YAML loader utilities
 │   └── events/
-│       └── hyderabad_v1.yaml # Event search prompt
-├── whatsapp-server/
-│   ├── index.js             # Baileys REST API server
-│   └── package.json         # Node.js dependencies
+│       └── hyderabad_v1.yaml    # Event search prompt
+├── tests/
+│   ├── api.test.js              # WhatsApp API endpoint tests
+│   ├── utils.test.js            # Utility function tests
+│   ├── test_prompts.py          # Prompt loading tests
+│   └── test_whatsapp.py         # WhatsApp integration tests
 ├── docs/
-│   ├── docker-setup.md      # n8n Docker setup guide
-│   └── todo.md              # Project tasks
-├── requirements.txt         # Python dependencies
-├── .env                     # API keys (not in git)
+│   ├── docker-setup.md          # n8n Docker setup guide
+│   └── todo.md                  # Project tasks
+├── requirements.txt             # Python dependencies
+├── .env                         # API keys (not in git)
 └── .gitignore
 ```
 
@@ -103,7 +110,7 @@ cp .env.example .env
 ### 4. Set up WhatsApp server
 
 ```bash
-cd whatsapp-server
+cd src/whatsapp-server
 npm install
 npm start
 # Scan QR code with WhatsApp to authenticate
@@ -129,7 +136,7 @@ Access n8n at `http://<pi-ip>:5678`
 
 ```bash
 cd ~/projects/n8n-orchestration
-./venv/bin/python scripts/simple_agent.py
+./venv/bin/python src/agents/simple_agent.py
 ```
 
 ### Test WhatsApp sending
@@ -151,10 +158,10 @@ curl http://localhost:3000/groups
 
 ```bash
 # Test prompt loading
-./venv/bin/python scripts/tests/test_prompts.py
+./venv/bin/python tests/test_prompts.py
 
 # Test WhatsApp API
-./venv/bin/python scripts/tests/test_whatsapp.py --health
+./venv/bin/python tests/test_whatsapp.py --health
 ```
 
 ## API Endpoints (WhatsApp Server)
@@ -171,7 +178,7 @@ curl http://localhost:3000/groups
 ### SSH Node (Google Gemini API Call)
 
 ```bash
-cd /home/smasetty/projects/n8n-orchestration && ./venv/bin/python scripts/simple_agent.py
+cd /home/smasetty/projects/n8n-orchestration && ./venv/bin/python src/agents/simple_agent.py
 ```
 
 ### Code Node (Parse Script Output)

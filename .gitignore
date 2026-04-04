@@ -17,7 +17,7 @@ dist/
 node_modules/
 
 # Logs
-whatsapp-server/logs/
+src/whatsapp-server/logs/
 *.log
 
 # Environment variables (API keys, secrets)
@@ -49,4 +49,4 @@ yarn-error.log*
 package-lock.json
 
 # WhatsApp Baileys auth (session credentials)
-whatsapp-server/auth/
+src/whatsapp-server/auth/
