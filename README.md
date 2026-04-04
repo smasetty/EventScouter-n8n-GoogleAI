@@ -49,8 +49,11 @@ Automated daily workflow running on Raspberry Pi 5 that uses Google Gemini API w
 n8n-orchestration/
 ├── src/
 │   ├── agents/
-│   │   ├── simple_agent.py      # Main AI agent script
-│   │   └── hello_world.py       # n8n Python execution test
+│   │   ├── simple_agent.py      # Main entry point (invoked by n8n)
+│   │   ├── llm_response.py      # Standardized LLM response wrapper
+│   │   ├── n8n_output.py        # N8N JSON output formatter
+│   │   ├── base_client.py       # Abstract LLM client interface
+│   │   └── gemini_client.py     # Gemini implementation + factory
 │   └── whatsapp-server/
 │       ├── index.js             # Baileys connection + Express server
 │       ├── app.js               # REST API endpoints
